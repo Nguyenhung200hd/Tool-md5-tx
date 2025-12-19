@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>MD5 Analyzer Dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+:root{
+  --bg:#f4f4f4; --card:#fff; --text:#000; --primary:#007bff;
+  --success:#28a745; --danger:#dc3545; --dark-bg:#181818; --dark-card:#242424; --dark-text:#f0f0f0;
+}
+body{font-family:Arial,sans-serif;margin:0;padding:0;background:var(--bg);color:var(--text);}
+body.dark{background:var(--dark-bg);color:var(--dark-text);}
+header{background:var(--primary);color:#fff;padding:15px;text-align:center;font-size:24px;}
+.container{max-width:960px;margin:20px auto;padding:15px;background:var(--card);border-radius:10px;box-shadow:0 2px 8px rgba(0,0,0,0.1);}
+body.dark .container{background:var(--dark-card);}
+input, button, select{padding:8px;margin:4px 0;width:100%;box-sizing:border-box;border-radius:5px;}
+button{cursor:pointer;background:var(--primary);color:#fff;border:none;}
+button:hover{opacity:0.9;}
+.tai{color:var(--success);font-weight:bold;}
+.xiu{color:var(--danger);font-weight:bold;}
+.log{max-height:200px;overflow:auto;font-size:12px;background:#f9f9f9;padding:5px;border:1px solid #ccc;margin-top:10px;}
+body.dark .log{background:#333;}
+.toggle-dark{margin:10px 0;cursor:pointer;padding:6px;background:var(--primary);color:#fff;border:none;border-radius:5px;}
+.hidden{display:none;}
+.user-list, .stats-cards{display:flex;flex-wrap:wrap;gap:10px;}
+.user-item, .card{flex:1 1 45%;padding:10px;border-radius:8px;background:var(--card);box-shadow:0 2px 5px rgba(0,0,0,0.1);}
+body.dark .user-item, body.dark .card{background:var(--dark-card);}
+.user-item button{width:auto;margin-left:10px;padding:4px 8px;}
+@media(max-width:600px){.user-item, .card{flex:1 1 100%;}}
+</style>
+</head>
+<body>
+<header>MD5 Analyzer Dashboard</header>
+
+<!-- Login -->
+<div class="container" id="loginBox">
+<h3>Login</h3>
+<input id="username" placeholder="Username">
+<input id="password" type="password" placeholder="Password">
+<button onclick="login()">Đăng nhập</button>
+</div>
+
+<!-- User Tool -->
+<div class="container hidden" id="userBox">
+<button class="toggle-dark">Dark Mode</button>
+<h3>Tool MD5 TÀI/XỈU</h3>
+<input id="md5" placeholder="Nhập MD5 (32 ký tự)">
+<button onclick="analyze()">Phân tích</button>
+<div id="result" style="margin-top:10px;font-size:18px;"></div>
+
+<h4>Log của bạn</h4>
+<div id="logBox" class="log"></div>
+</div>
+
+<!-- Admin Dashboard -->
+<div class="container hidden" id="adminBox">
+<button class="toggle-dark">Dark Mode</button>
+<h3>Admin Dashboard</h3>
+
+<!-- User Approval -->
+<h4>Chờ duyệt user</h4>
+<div id="pendingUsers" class="user-list"></div>
+
+<!-- Stats -->
+<h4>Thống kê TÀI/XỈU</h4>
+<canvas id="chartStats" style="max-width:100%;"></canvas>
+
+<!-- Filter log -->
+<h4>Log hệ thống</h4>
+<select id="filterUser" onchange="renderFilteredLog()">
+<option value="">-- Chọn user --</option>
+</select>
+<input id="searchMD5" placeholder="Tìm kiếm MD5" oninput="renderFilteredLog()">
+<button onclick="exportCSV()">Xuất log CSV</button>
+<div id="adminLog" class="log"></div>
+</div>
+
+<script>
+// ===== Dữ liệu =====
+let users=[
+  {username:"user1", password:"123", role:"user", approved:false},
+  {username:"user2", password:"123", role:"user", approved:false},
+  {username:"admin", password:"admin123", role:"admin", approved:true}
+];
+let logList=[];
+window.currentUser="";
+let chart;
+
+// ===== Dark Mode =====
+document.querySelectorAll('.toggle-dark').forEach(btn=>{
+  btn.addEventListener('click',()=>document.body.classList.toggle('dark'));
+});
+
+// ===== Login =====
+function login(){
+  const u=document.getElementById("username").value.trim();
+  const p=document.getElementById("password").value.trim();
+  const user=users.find(x=>x.username===u && x.password===p);
+  if(!user){ alert("Sai tài khoản hoặc mật khẩu"); return; }
+  if(user.role==="user" && !user.approved){ alert("Chưa được admin duyệt"); return; }
+  
+  document.getElementById("loginBox").classList.add("hidden");
+  if(user.role==="admin"){
+    document.getElementById("adminBox").classList.remove("hidden");
+    renderPending();
+    renderFilterUsers();
+    renderChart();
+    renderFilteredLog();
+  } else {
+    document.getElementById("userBox").classList.remove("hidden");
+    renderLog();
+  }
+  alert(`Đăng nhập thành công: ${user.role}`);
+  window.currentUser=user.username;
+}
+
+// ===== Phân tích MD5 =====
+function analyze(){
+  const md5=document.getElementById("md5").value.trim().toLowerCase();
+  if(!/^[a-f0-9]{32}$/.test(md5)){
+    alert("MD5 không hợp lệ (32 ký tự hex)");
+    return;
+  }
+  let sum=0; for(let c of md5) sum+=parseInt(c,16);
+  const val=sum%2===0?"TÀI":"XỈU";
+  
+  document.getElementById("result").innerHTML=`Kết quả: <span class="${val==='TÀI'?'tai':'xiu'}">${val}</span>`;
+  
+  const time=new Date().toLocaleTimeString();
+  const msg=`${time} - ${window.currentUser}: ${md5} → ${val}`;
+  logList.unshift(msg);
+  renderLog();
+  renderFilteredLog();
+  renderChart();
+}
+
+// ===== Render log =====
+function renderLog(){
+  const logBox=document.getElementById("logBox");
+  logBox.innerHTML=logList.filter(x=>x.includes(window.currentUser)).slice(0,50).join("<br>");
+}
+
+// ===== Filtered log =====
+function renderFilterUsers(){
+  const select=document.getElementById("filterUser");
+  select.innerHTML='<option value="">-- Chọn user --</option>';
+  users.filter(u=>u.role==='user').forEach(u=>{
+    const opt=document.createElement("option");
+    opt.value=u.username;
+    opt.text=u.username;
+    select.appendChild(opt);
+  });
+}
+function renderFilteredLog(){
+  const selectedUser=document.getElementById("filterUser").value;
+  const searchMD5=document.getElementById("searchMD5").value.trim().toLowerCase();
+  let filtered=logList;
+  if(selectedUser) filtered=filtered.filter(l=>l.includes(selectedUser));
+  if(searchMD5) filtered=filtered.filter(l=>l.includes(searchMD5));
+  document.getElementById("adminLog").innerHTML=filtered.slice(0,50).join("<br>");
+}
+
+// ===== Duyệt user =====
+function renderPending(){
+  const box=document.getElementById("pendingUsers");
+  box.innerHTML="";
+  users.filter(u=>u.role==="user" && !u.approved).forEach((u,i)=>{
+    const div=document.createElement("div");
+    div.className="user-item";
+    div.innerHTML=`${u.username} <button onclick="approve(${i})">Duyệt</button>`;
+    box.appendChild(div);
+  });
+}
+function approve(index){
+  users[index].approved=true;
+  logList.unshift(`${new Date().toLocaleTimeString()} - Admin duyệt user: ${users[index].username}`);
+  renderPending();
+  renderFilteredLog();
+  renderChart();
+}
+
+// ===== Chart =====
+function renderChart(){
+  const ctx=document.getElementById("chartStats").getContext("2d");
+  chart=new Chart(ctx,{
+    type:'doughnut',
+    data:{
+      labels:['TÀI','XỈU'],
+      datasets:[{data:[0,0],backgroundColor:['#28a745','#dc3545']}]
+    },
+    options:{
+      responsive:true,
+      plugins:{legend:{position:'bottom'}}
+    }
+  });
+  updateChart();
+}
+function updateChart(){
+  let tai=0,xiu=0;
+  logList.forEach(l=>{
+    if(l.includes("→")){
+      const val=l.split("→")[1].trim();
+      if(val==="TÀI") tai++; else if(val==="XỈU") xiu++;
+    }
+  });
+  if(chart){
+    chart.data.datasets[0].data=[tai,xiu];
+    chart.update();
+  }
+}
+
+// ===== Export CSV =====
+function exportCSV(){
+  const selectedUser=document.getElementById("filterUser").value;
+  const searchMD5=document.getElementById("searchMD5").value.trim().toLowerCase();
+  let filtered=logList;
+  if(selectedUser) filtered=filtered.filter(l=>l.includes(selectedUser));
+  if(searchMD5) filtered=filtered.filter(l=>l.includes(searchMD5));
+  
+  if(filtered.length===0){ alert("Không có log để xuất"); return; }
+  
+  let csv="Time,User,MD5,Result\n";
+  filtered.forEach(l=>{
+    const [timePart, rest]=l.split(" - ");
+    const [userPart, md5Part]=rest.split(": ");
+    const [md5Val, result]=md5Part.split(" → ");
+    csv+=`${timePart},${userPart.trim()},${md5Val.trim()},${result.trim()}\n`;
+  });
+  
+  const blob=new Blob([csv], {type:'text/csv'});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement("a");
+  a.href=url;
+  a.download="log_md5.csv";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+</script>
+</body>
+</html>
